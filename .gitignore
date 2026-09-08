@@ -35,3 +35,8 @@ Thumbs.db
 
 # Logs
 *.log
+.webui_secret_key
+frpc.toml
+frps.toml
+start_frpc.bat
+*.bak
