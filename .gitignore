@@ -7,19 +7,16 @@ build/
 .env
 venv/
 .kb_cache.json
-
 # IDE
 .workbuddy/
 .vscode/
 .idea/
-
 # Audio / training data
 *.mp3
 *.wav
 *.pth
 *.ckpt
 train_data/
-
 # frp
 frpc.exe
 frpc.toml
@@ -28,11 +25,9 @@ frps.toml
 start_frpc.bat
 start_frps.bat
 frp.zip
-
 # OS
 Thumbs.db
 .DS_Store
-
 # Logs
 *.log
 .webui_secret_key
@@ -40,3 +35,20 @@ frpc.toml
 frps.toml
 start_frpc.bat
 *.bak
+.env.*
+*.db
+*.db-journal
+node_modules/
+*.pyc
+.gradle/
+logs/
+uploads/
+outputs/
+.git/
+.frontend-origin
+ssl/
+*.key
+*.pem
+speek/users.json
+speek/data/
+ai_call_state.json
