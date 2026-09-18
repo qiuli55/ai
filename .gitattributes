@@ -1,0 +1,7 @@
+# 统一行尾为 LF：仓库历史里混入了 Windows 的 CRLF，导致改动 diff 被行尾噪音淹没
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
