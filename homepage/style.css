@@ -346,7 +346,7 @@ body {
 .hero-avatar {
     position: relative;
     z-index: 2;
-    left: 10px;
+    left: -8px;
     width: 78%;
     max-width: 320px;
     height: 80%;

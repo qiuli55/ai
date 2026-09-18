@@ -1,3 +1,22 @@
+/* [2026-09-07] 免费体验超 3 次后,服务端返回 401 need_token:弹窗输入访问令牌并自动重试 */
+(function () {
+  const _fetch = window.fetch;
+  window.fetch = async function (url, opts = {}) {
+    let r = await _fetch(url, opts);
+    for (let i = 0; i < 3; i++) {
+      if (r.status !== 401) break;
+      let j = null;
+      try { j = await r.clone().json(); } catch (e) { /* 非 JSON 响应不处理 */ }
+      if (!j || !j.need_token) break;
+      const t = prompt('免费体验已超过 3 次，请输入访问令牌继续使用：');
+      if (!t) throw new Error('需要访问令牌');
+      localStorage.setItem('nova_token', t);
+      opts.headers = Object.assign({}, opts.headers, { 'X-Access-Token': t });
+      r = await _fetch(url, opts);
+    }
+    return r;
+  };
+})();
 // ===============================
 // 数字人 SVG 头像（基础模板，每次使用前会生成唯一 ID）
 // ===============================
@@ -1782,7 +1801,7 @@ function go(path) {
 // ===============================
 // 右上角账号菜单（与首页同步的登录态）
 // ===============================
-const DEFAULT_AVATAR = "/files/nova-hero.jpg";
+const DEFAULT_AVATAR = "/files/user-default.svg";
 
 function getSession() {
     try {

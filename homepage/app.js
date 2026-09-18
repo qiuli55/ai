@@ -1,5 +1,5 @@
 // NOVA 首页交互
-const DEFAULT_AVATAR = "nova-hero.jpg";
+const DEFAULT_AVATAR = "user-default.svg";
 
 document.addEventListener("DOMContentLoaded", () => {
     const links = document.querySelectorAll(".nav-links a");

@@ -1284,6 +1284,23 @@ body {
     .menu-btn {
         display: inline-flex;
     }
+
+    /* 国产手机内核对 backdrop-filter 合成渲染不稳(抽屉黑屏/顶栏残影):
+       手机端一律实底 + 关闭毛玻璃,桌面端不受影响 */
+    .sidebar-left {
+        background: #0d121e;
+        backdrop-filter: none;
+        z-index: 130;
+    }
+
+    .topbar {
+        background: #050810;
+        backdrop-filter: none;
+    }
+
+    .sidebar-overlay {
+        backdrop-filter: none;
+    }
 }
 
 @media (max-width: 640px) {
