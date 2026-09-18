@@ -188,8 +188,9 @@ def count_pairs(conversations):
 
 ARK_API_KEY = os.environ.get("ARK_API_KEY", "YOUR_ARK_API_KEY_HERE")
 ARK_CONFIGURED = bool(ARK_API_KEY) and ARK_API_KEY != "YOUR_ARK_API_KEY"
-CHAT_MODEL_ID = "ep-m-20260714044607-f5tfj"
-ARK_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
+CHAT_MODEL_ID = os.environ.get("CHAT_MODEL_ID", "ep-m-20260714044607-f5tfj")
+# 服务器部署无本机 Ollama 时，用 ARK_URL 指向任意 OpenAI 兼容端点（如 DeepSeek）
+ARK_URL = os.environ.get("ARK_URL", "https://ark.cn-beijing.volces.com/api/v3/chat/completions")
 # 语音转文字使用的音频理解模型（需在方舟控制台开通）。可用 ARK_ASR_MODEL 环境变量覆盖。
 ASR_MODEL_ID = os.environ.get("ARK_ASR_MODEL", "ep-m-20260723034312-t27x7")
 
@@ -203,6 +204,42 @@ OLLAMA_MODEL_DEEP = os.environ.get("OLLAMA_MODEL_DEEP", "qwen3:4b")
 OLLAMA_MODEL_FAST = os.environ.get("OLLAMA_MODEL_FAST", "qwen3:4b")
 
 app = Flask(__name__)
+
+# ---------- [2026-09-07] AI 调用限制：每来源 IP 前 3 次免用，超过需输入访问令牌 ----------
+# 令牌输对一次即永久解锁该 IP；令牌与 maestro-guard 一致
+AI_CALL_LIMIT = 3
+AI_UNLOCK_TOKEN = "MqgmZXxWApZA9yhV"  # 旧值 317132ll 已随仓库公开泄露，2026-09-08 轮换
+AI_LIMIT_PATHS = {"/api/chat", "/api/voice", "/api/llm-test", "/api/ark-test"}
+AI_LIMIT_STATE = "/opt/ai/ai_call_state.json"
+
+
+def _load_call_state():
+    try:
+        return json.load(open(AI_LIMIT_STATE))
+    except Exception:
+        return {"ips": {}, "unlocked": []}
+
+
+@app.before_request
+def _ai_call_limit():
+    if request.path not in AI_LIMIT_PATHS:
+        return None
+    st = _load_call_state()
+    ip = request.headers.get("X-Real-IP") or (request.remote_addr or "unknown")
+    if ip in st.get("unlocked", []):
+        return None
+    provided = request.headers.get("X-Access-Token") or request.args.get("token") or ""
+    if provided == AI_UNLOCK_TOKEN:
+        st.setdefault("unlocked", []).append(ip)
+        json.dump(st, open(AI_LIMIT_STATE, "w"))
+        return None
+    used = st.get("ips", {}).get(ip, 0)
+    if used < AI_CALL_LIMIT:
+        st.setdefault("ips", {})[ip] = used + 1
+        json.dump(st, open(AI_LIMIT_STATE, "w"))
+        return None
+    return jsonify({"error": "免费体验已超过 3 次，请输入访问令牌继续使用", "need_token": True}), 401
+
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # 全局请求体上限 25MB
 
 
@@ -522,6 +559,18 @@ def api_voice():
         return jsonify({"ok": False, "error": "未收到音频数据"}), 400
     if len(audio_b64) > 25 * 1024 * 1024:
         return jsonify({"ok": False, "error": "音频过大（上限 25MB）"}), 400
+    # [2026-09-07] 本地 ASR 优先：配置 ASR_LOCAL_URL 时转写走本机 sherpa-onnx 服务，不再依赖方舟。
+    # 未配置该变量时保持原方舟音频模型链路不变。
+    local_asr = os.environ.get("ASR_LOCAL_URL", "")
+    if local_asr:
+        try:
+            rr = requests.post(local_asr, json={"audio_b64": audio_b64, "format": fmt}, timeout=120)
+            jj = rr.json()
+            if jj.get("ok"):
+                return jsonify({"ok": True, "text": (jj.get("text") or "").strip()})
+            return jsonify({"ok": False, "error": "本地识别失败：" + str(jj.get("error"))}), 502
+        except Exception as e:
+            return jsonify({"ok": False, "error": f"本地 ASR 服务不可用：{e}"}), 502
     payload = {
         "model": ASR_MODEL_ID,
         "messages": [{
