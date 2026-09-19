@@ -205,40 +205,10 @@ OLLAMA_MODEL_FAST = os.environ.get("OLLAMA_MODEL_FAST", "qwen3:4b")
 
 app = Flask(__name__)
 
-# ---------- [2026-09-07] AI 调用限制：每来源 IP 前 3 次免用，超过需输入访问令牌 ----------
-# 令牌输对一次即永久解锁该 IP；令牌与 maestro-guard 一致
-AI_CALL_LIMIT = 3
-AI_UNLOCK_TOKEN = "MqgmZXxWApZA9yhV"  # 旧值 317132ll 已随仓库公开泄露，2026-09-08 轮换
-AI_LIMIT_PATHS = {"/api/chat", "/api/voice", "/api/llm-test", "/api/ark-test"}
-AI_LIMIT_STATE = "/opt/ai/ai_call_state.json"
-
-
-def _load_call_state():
-    try:
-        return json.load(open(AI_LIMIT_STATE))
-    except Exception:
-        return {"ips": {}, "unlocked": []}
-
-
-@app.before_request
-def _ai_call_limit():
-    if request.path not in AI_LIMIT_PATHS:
-        return None
-    st = _load_call_state()
-    ip = request.headers.get("X-Real-IP") or (request.remote_addr or "unknown")
-    if ip in st.get("unlocked", []):
-        return None
-    provided = request.headers.get("X-Access-Token") or request.args.get("token") or ""
-    if provided == AI_UNLOCK_TOKEN:
-        st.setdefault("unlocked", []).append(ip)
-        json.dump(st, open(AI_LIMIT_STATE, "w"))
-        return None
-    used = st.get("ips", {}).get(ip, 0)
-    if used < AI_CALL_LIMIT:
-        st.setdefault("ips", {})[ip] = used + 1
-        json.dump(st, open(AI_LIMIT_STATE, "w"))
-        return None
-    return jsonify({"error": "免费体验已超过 3 次，请输入访问令牌继续使用", "need_token": True}), 401
+# [2026-09-20] AI 调用 IP 维度"3 次免费试用 + 访问令牌"闸门已移出产品代码：
+# 该机制属于部署层运维措施，不属于产品逻辑本身。GitHub 公开仓库
+# 不再携带任何 token 字面值；B 机 nginx 反代层（或独立 guard 服务）
+# 继续承担 IP 维度防滥用职能。用户登录与会话机制已提供滥用防护基础。
 
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # 全局请求体上限 25MB
 
