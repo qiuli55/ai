@@ -1,0 +1,97 @@
+name: PR Review (Sonnet 5.6)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Fork PRs cannot read secrets; skip them instead of failing red.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Review PR diff with claude-sonnet-5-6 (fallback Kimi-K3.1-Pro)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATEWAY_API_KEY: ${{ secrets.CI }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          test -n "$GATEWAY_API_KEY" || { echo "GATEWAY_API_KEY secret is empty"; exit 1; }
+          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > /tmp/pr.diff || true
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          diff = open('/tmp/pr.diff', encoding='utf-8', errors='replace').read()
+          MAX = 120_000
+          truncated = len(diff) > MAX
+          if truncated:
+              diff = diff[:MAX]
+          if not diff.strip():
+              open('/tmp/review.md', 'w').write('（无 diff 内容，跳过审核）')
+              raise SystemExit
+
+          prompt = f"""你是一名资深代码审核员。审核下面这个 Pull Request 的 diff，用中文输出。
+
+          PR 标题：{os.environ['PR_TITLE']}
+          {'注意：diff 过长已被截断，只审核可见部分并注明。' if truncated else ''}
+
+          输出格式：
+          ## 总体判断
+          一句话：可合并 / 需修改后合并 / 不建议合并，并说明理由。
+          ## 风险点
+          按严重程度列出：bug、安全、并发、数据一致性、兼容性、性能问题。引用具体文件和代码位置。没有就写“未发现”。
+          ## 建议
+          具体的修改建议，能给代码片段就给。
+
+          只基于 diff 本身判断，不要臆测 diff 之外的代码。不要复述 diff 内容。
+
+          ```diff
+          {diff}
+          ```"""
+
+          def call(model):
+              body = json.dumps({
+                  'model': model,
+                  'messages': [{'role': 'user', 'content': prompt}],
+                  'temperature': 1,
+                  'stream': False,
+              }).encode()
+              req = urllib.request.Request(
+                  'https://api.qiuli55.top/v1/chat/completions',
+                  data=body,
+                  headers={
+                      'Authorization': f"Bearer {os.environ['GATEWAY_API_KEY']}",
+                      'Content-Type': 'application/json',
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=600) as r:
+                  data = json.load(r)
+              return data['choices'][0]['message']['content']
+
+          last_err = None
+          for model in ('claude-sonnet-5-6', 'Kimi-K3.1-Pro'):
+              try:
+                  text = call(model)
+                  if text and text.strip():
+                      open('/tmp/review.md', 'w', encoding='utf-8').write(
+                          f'🤖 **AI 审核（{model}）**\n\n{text}')
+                      print(f'review done by {model}')
+                      break
+              except Exception as e:
+                  last_err = e
+                  print(f'{model} failed: {e}')
+          else:
+              raise SystemExit(f'all models failed: {last_err}')
+          PY
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/review.md
